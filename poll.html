@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Átirányítás…</title>
+  <meta http-equiv="refresh" content="0;url=question.html" />
+</head>
+<body>
+  <script>
+    const p = new URLSearchParams(location.search);
+    const qid = p.get('qid');
+    location.replace(qid ? `question.html?qid=${encodeURIComponent(qid)}` : 'question.html');
+  </script>
+</body>
+</html>

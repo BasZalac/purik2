@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kezdőlap - Szavazás</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="container" id="page">
+    <div class="card" id="topbar"></div>
+
+    <div class="card">
+      <h1>Elérhető kérdések</h1>
+      <div id="msg"></div>
+      <table class="table" id="qTable">
+        <thead>
+          <tr>
+            <th>Kérdés</th>
+            <th>Státusz</th>
+            <th>Szavazatok</th>
+            <th>Idő</th>
+            <th>Művelet</th>
+          </tr>
+        </thead>
+        <tbody id="qTbody">
+          <tr><td colspan="5" class="muted">Betöltés...</td></tr>
+        </tbody>
+      </table>
+      <hr />
+      <small class="muted">
+        Tipp: az "Szavazás" és "Eredmények" oldalak qid nélkül is működnek — automatikusan a legfrissebb nyitott kérdést töltik be.
+      </small>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    (async function () {
+      const user = await initTopbar();
+      if (!user) return;
+
+      async function load() {
+        try {
+          const list = await apiFetch('questions.php');
+          render(list || []);
+        } catch (e) {
+          showMessage('msg', e.message || 'Nem sikerült betölteni a kérdéseket.');
+        }
+      }
+
+      function render(items) {
+        const tbody = document.getElementById('qTbody');
+        if (!tbody) return;
+
+        if (!items.length) {
+          tbody.innerHTML = '<tr><td colspan="5" class="muted">Nincs kérdés.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = '';
+
+        for (const q of items) {
+          const statusBadge = q.is_open
+            ? '<span class="badge open">nyitott</span>'
+            : '<span class="badge closed">lezárt</span>';
+
+          const when = q.is_open
+            ? `létrehozva: <span class="muted">${esc(formatDate(q.created_at))}</span>`
+            : `lezárva: <span class="muted">${esc(formatDate(q.closed_at || q.created_at))}</span>`;
+
+          const my = q.my_answer_id ? '<span class="badge open">szavaztál</span>' : '<span class="badge">-</span>';
+
+          const actions = `
+            <div class="actions">
+              <a href="question.html?qid=${q.id}">Szavazás</a>
+              <a href="results.html?qid=${q.id}">Eredmények</a>
+            </div>
+          `;
+
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td>
+              <strong>${esc(q.text)}</strong><br />
+              <small>${my}</small>
+            </td>
+            <td>${statusBadge}</td>
+            <td>${q.total_votes}</td>
+            <td>${when}</td>
+            <td>${actions}</td>
+          `;
+
+          tbody.appendChild(tr);
+        }
+      }
+
+      load();
+    })();
+  </script>
+</body>
+</html>

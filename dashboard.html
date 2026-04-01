@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Kérdéskezelés - Szavazás</title>
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <div class="container stack">
+    <header class="appbar">
+      <h1>Kérdéskezelés</h1>
+      <div id="userbox"></div>
+    </header>
+
+    <nav id="nav"></nav>
+
+    <div class="card stack">
+      <div class="inline">
+        <div>
+          <h2>Admin dashboard</h2>
+          <div class="muted">Kérdések módosítása/törlése, válaszok módosítása (csak ha még nincs szavazat).</div>
+        </div>
+        <div class="no-flex actions">
+          <button id="refreshBtn" class="secondary" type="button">Frissítés</button>
+          <a class="pill" href="admin.html">Új kérdés</a>
+        </div>
+      </div>
+
+      <div id="notice" class="notice" hidden></div>
+
+      <div id="list" class="stack"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const notice = qs('#notice');
+      const list = qs('#list');
+      const refreshBtn = qs('#refreshBtn');
+
+      try {
+        await ensureAdmin({ redirectTo: 'index.html' });
+      } catch {
+        return;
+      }
+
+      function questionDetailsCard(q) {
+        const det = document.createElement('details');
+        det.open = false;
+
+        const summary = document.createElement('summary');
+        const totalVotes = q.total_votes ?? 0;
+        summary.textContent = `#${q.qid} — ${q.qtext} (szavazatok: ${totalVotes})`;
+        det.appendChild(summary);
+
+        const inner = document.createElement('div');
+        inner.className = 'stack';
+        inner.style.marginTop = '10px';
+
+        // Actions row
+        const actions = document.createElement('div');
+        actions.className = 'actions';
+
+        const voteLink = document.createElement('a');
+        voteLink.className = 'pill';
+        voteLink.href = `question.html?qid=${encodeURIComponent(q.qid)}`;
+        voteLink.textContent = 'Szavazó oldal';
+
+        const resLink = document.createElement('a');
+        resLink.className = 'pill';
+        resLink.href = `results.html?qid=${encodeURIComponent(q.qid)}`;
+        resLink.textContent = 'Eredmények';
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'danger';
+        delBtn.type = 'button';
+        delBtn.textContent = 'Törlés';
+        delBtn.addEventListener('click', async () => {
+          if (!confirm(`Biztosan törlöd? (qid: ${q.qid})`)) return;
+          try {
+            await apiFetch('delquestion.php', { method: 'POST', body: { qid: q.qid } });
+            showNotice(notice, `Kérdés törölve (qid: ${q.qid}).`, 'ok');
+            await render();
+          } catch (e) {
+            showNotice(notice, e.message || 'Nem sikerült törölni.', 'error');
+          }
+        });
+
+        actions.appendChild(voteLink);
+        actions.appendChild(resLink);
+        actions.appendChild(delBtn);
+
+        // Edit question text
+        const qBox = document.createElement('div');
+        qBox.className = 'stack';
+        const qLabel = document.createElement('label');
+        qLabel.className = 'muted';
+        qLabel.textContent = 'Kérdés szövege';
+
+        const qInput = document.createElement('input');
+        qInput.value = q.qtext;
+
+        const qSave = document.createElement('button');
+        qSave.type = 'button';
+        qSave.textContent = 'Kérdés mentése';
+        qSave.addEventListener('click', async () => {
+          const newText = qInput.value.trim();
+          if (!newText) {
+            alert('A kérdés szövege nem lehet üres.');
+            return;
+          }
+          try {
+            await apiFetch('modquestion.php', { method: 'POST', body: { qid: q.qid, qtext: newText } });
+            showNotice(notice, 'Kérdés frissítve.', 'ok');
+            await render();
+          } catch (e) {
+            showNotice(notice, e.message || 'Nem sikerült menteni.', 'error');
+          }
+        });
+
+        qBox.appendChild(qLabel);
+        qBox.appendChild(qInput);
+        qBox.appendChild(qSave);
+
+        // Edit answers
+        const aBox = document.createElement('div');
+        aBox.className = 'stack';
+
+        const aLabel = document.createElement('div');
+        aLabel.className = 'muted';
+        aLabel.textContent = 'Válaszok (soronként 1)';
+
+        const aTextarea = document.createElement('textarea');
+        aTextarea.value = (q.answers || []).map(a => a.atext).join('\n');
+
+        const aSave = document.createElement('button');
+        aSave.type = 'button';
+        aSave.textContent = 'Válaszok mentése';
+
+        if (totalVotes > 0) {
+          aTextarea.disabled = true;
+          aSave.disabled = true;
+          const warn = document.createElement('div');
+          warn.className = 'notice error';
+          warn.textContent = 'A kérdés már kapott szavazatot, ezért a válaszok nem módosíthatók.';
+          aBox.appendChild(warn);
+        }
+
+        aSave.addEventListener('click', async () => {
+          const answers = aTextarea.value
+            .split('\n')
+            .map(s => s.trim())
+            .filter(Boolean);
+
+          if (answers.length < 2) {
+            alert('Legalább 2 válasz szükséges.');
+            return;
+          }
+
+          try {
+            await apiFetch('modanswers.php', { method: 'POST', body: { qid: q.qid, answers } });
+            showNotice(notice, 'Válaszok frissítve.', 'ok');
+            await render();
+          } catch (e) {
+            showNotice(notice, e.message || 'Nem sikerült menteni a válaszokat.', 'error');
+          }
+        });
+
+        aBox.appendChild(aLabel);
+        aBox.appendChild(aTextarea);
+        aBox.appendChild(aSave);
+
+        // Answer vote breakdown (read-only)
+        const breakdown = document.createElement('div');
+        breakdown.className = 'stack';
+        const bTitle = document.createElement('div');
+        bTitle.className = 'muted';
+        bTitle.textContent = 'Szavazatok megoszlása';
+        breakdown.appendChild(bTitle);
+
+        if (!Array.isArray(q.answers) || q.answers.length === 0) {
+          const p = document.createElement('div');
+          p.className = 'muted';
+          p.textContent = 'Nincs válasz.';
+          breakdown.appendChild(p);
+        } else {
+          const total = totalVotes;
+          for (const a of q.answers) {
+            const row = document.createElement('div');
+            row.className = 'notice';
+
+            const top = document.createElement('div');
+            top.className = 'inline';
+
+            const left = document.createElement('div');
+            left.textContent = a.atext;
+
+            const right = document.createElement('div');
+            right.className = 'pill';
+            const votes = a.votes ?? 0;
+            const pct = total > 0 ? Math.round((votes / total) * 1000) / 10 : 0;
+            right.textContent = `${votes} • ${pct}%`;
+
+            top.appendChild(left);
+            top.appendChild(right);
+
+            const bar = document.createElement('div');
+            bar.className = 'bar';
+            const fill = document.createElement('div');
+            fill.style.width = `${pct}%`;
+            bar.appendChild(fill);
+
+            row.appendChild(top);
+            row.appendChild(bar);
+            breakdown.appendChild(row);
+          }
+        }
+
+        inner.appendChild(actions);
+        inner.appendChild(qBox);
+        inner.appendChild(aBox);
+        inner.appendChild(breakdown);
+
+        det.appendChild(inner);
+        return det;
+      }
+
+      async function render() {
+        showNotice(notice, '', 'ok');
+        list.innerHTML = '';
+
+        try {
+          // Admin-only endpoint: returns questions + answers + vote counts
+          const data = await apiFetch('dashboard.php');
+
+          if (!Array.isArray(data) || data.length === 0) {
+            const p = document.createElement('p');
+            p.className = 'muted';
+            p.textContent = 'Nincs még kérdés.';
+            list.appendChild(p);
+            return;
+          }
+
+          for (const q of data) {
+            list.appendChild(questionDetailsCard(q));
+          }
+
+        } catch (e) {
+          showNotice(notice, e.message || 'Nem sikerült betölteni a dashboardot.', 'error');
+        }
+      }
+
+      refreshBtn.addEventListener('click', render);
+      await render();
+    })();
+  </script>
+</body>
+</html>

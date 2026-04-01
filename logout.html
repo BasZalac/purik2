@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kijelentkezés - Szavazás</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="container" id="page">
+    <div class="card">
+      <h1>Kijelentkezés</h1>
+      <div id="msg"></div>
+      <div class="footerLinks">
+        <a href="login.html">Bejelentkezés</a>
+        <a href="index.html">Kezdőlap</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    (async function () {
+      try {
+        await apiFetch('logout.php', { method: 'POST' });
+        showMessage('msg', 'Sikeres kijelentkezés.', 'success');
+      } catch (e) {
+        // Ha már ki volt lépve, akkor is OK
+        showMessage('msg', 'Ki vagy jelentkezve.', 'success');
+      }
+    })();
+  </script>
+</body>
+</html>
