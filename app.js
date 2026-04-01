@@ -1,23 +1,16 @@
-// -----------------------------------------------------------------------------
-// Közös frontend helper (API + auth + UI)
-// -----------------------------------------------------------------------------
-
 const API_BASE = 'api/';
 
-async function apiFetch(endpoint, opts = {}) {
-  const method = (opts.method || 'GET').toUpperCase();
-  const headers = { ...(opts.headers || {}) };
+async function apiFetch(endpoint, options = {}) {
+  const method = (options.method || 'GET').toUpperCase();
+  const headers = { ...(options.headers || {}) };
 
-  // JSON body esetén automatikus Content-Type
-  const hasBody = Object.prototype.hasOwnProperty.call(opts, 'body');
-  const bodyIsForm = hasBody && (opts.body instanceof FormData);
-  if (method !== 'GET' && !bodyIsForm && !headers['Content-Type'] && !headers['content-type']) {
+  if (options.body && !(options.body instanceof FormData) && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
 
   const res = await fetch(API_BASE + endpoint, {
     credentials: 'include',
-    ...opts,
+    ...options,
     method,
     headers,
   });
@@ -25,64 +18,45 @@ async function apiFetch(endpoint, opts = {}) {
   let data = null;
   const ct = res.headers.get('content-type') || '';
   if (ct.includes('application/json')) {
-    try { data = await res.json(); } catch { data = null; }
+    data = await res.json();
   } else {
-    try { data = await res.text(); } catch { data = null; }
+    data = await res.text();
   }
 
   if (!res.ok) {
-    const msg = (data && typeof data === 'object' && data.error)
-      ? data.error
-      : `API hiba (${res.status})`;
+    const msg = data && typeof data === 'object' && data.error ? data.error : `API hiba (${res.status})`;
     const err = new Error(msg);
     err.status = res.status;
-    err.data = data;
     throw err;
   }
 
   return data;
 }
 
+function esc(v) {
+  return String(v ?? '').replace(/[&<>\"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
 function qs(name) {
-  return new URLSearchParams(window.location.search).get(name);
+  return new URLSearchParams(location.search).get(name);
 }
 
-function esc(s) {
-  return String(s).replace(/[&<>"]/g, (c) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-  }[c]));
-}
-
-function setHtml(id, html) {
-  const el = document.getElementById(id);
-  if (el) el.innerHTML = html;
-}
-
-function setText(id, text) {
-  const el = document.getElementById(id);
-  if (el) el.textContent = text;
-}
-
-function showMessage(id, message, kind = 'alert') {
+function showMessage(id, text, kind = 'alert') {
   const el = document.getElementById(id);
   if (!el) return;
-  const cls = kind === 'success' ? 'success' : 'alert';
-  el.innerHTML = `<div class="${cls}">${esc(message)}</div>`;
+  el.innerHTML = `<div class="${kind === 'success' ? 'success' : 'alert'}">${esc(text)}</div>`;
 }
 
 async function getMe() {
   return apiFetch('me.php');
 }
 
-async function ensureLoggedIn() {
+async function requireLogin() {
   try {
     return await getMe();
   } catch (e) {
     if (e.status === 401) {
-      const next = encodeURIComponent(location.pathname + location.search);
+      const next = encodeURIComponent(location.pathname.split('/').pop() + location.search);
       location.href = `login.html?next=${next}`;
       return null;
     }
@@ -90,45 +64,36 @@ async function ensureLoggedIn() {
   }
 }
 
-async function ensureAdmin() {
-  const user = await ensureLoggedIn();
-  if (!user) return null;
-  if (user.role !== 'admin') {
-    const container = document.getElementById('page');
-    if (container) {
-      container.innerHTML = `<div class="card alert">Admin jogosultság szükséges ehhez az oldalhoz.</div>`;
-    }
+async function requireAdmin() {
+  const me = await requireLogin();
+  if (!me) return null;
+  if (me.role !== 'admin') {
+    document.getElementById('page').innerHTML = '<div class="card alert">Ehhez admin jogosultság kell.</div>';
     return null;
   }
-  return user;
+  return me;
 }
 
 function renderTopbar(user) {
   const links = [
-    { href: 'index.html', label: 'Kezdőlap' },
-    { href: 'question.html', label: 'Szavazás' },
-    { href: 'results.html', label: 'Eredmények' },
+    ['index.html', 'Kérdések'],
+    ['question.html', 'Szavazás'],
+    ['results.html', 'Eredmények'],
   ];
 
   if (user.role === 'admin') {
-    links.push({ href: 'admin.html', label: 'Új kérdés' });
-    links.push({ href: 'manage.html', label: 'Kérdéskezelés' });
+    links.push(['admin.html', 'Új kérdés']);
+    links.push(['manage.html', 'Admin']);
   }
-
-  const linkHtml = links.map(l => `<a href="${l.href}">${esc(l.label)}</a>`).join('');
-
-  const roleBadge = user.role === 'admin'
-    ? '<span class="badge open">admin</span>'
-    : '<span class="badge">user</span>';
 
   return `
     <div class="header">
       <div>
-        <div><strong>${esc(user.name)}</strong> ${roleBadge}</div>
-        <small class="muted">uid: ${user.uid}</small>
+        <strong>${esc(user.name)}</strong>
+        <span class="badge ${user.role === 'admin' ? 'open' : ''}">${esc(user.role)}</span>
       </div>
       <div class="nav">
-        ${linkHtml}
+        ${links.map(([href, label]) => `<a href="${href}">${label}</a>`).join('')}
         <button onclick="logoutNow()">Kilépés</button>
       </div>
     </div>
@@ -136,24 +101,14 @@ function renderTopbar(user) {
 }
 
 async function initTopbar({ admin = false } = {}) {
-  const user = admin ? await ensureAdmin() : await ensureLoggedIn();
+  const user = admin ? await requireAdmin() : await requireLogin();
   if (!user) return null;
-
-  const tb = document.getElementById('topbar');
-  if (tb) tb.innerHTML = renderTopbar(user);
-
+  const topbar = document.getElementById('topbar');
+  if (topbar) topbar.innerHTML = renderTopbar(user);
   return user;
 }
 
 async function logoutNow() {
-  try {
-    await apiFetch('logout.php', { method: 'POST' });
-  } finally {
-    location.href = 'logout.html';
-  }
-}
-
-function formatDate(s) {
-  if (!s) return '';
-  return String(s).replace('T', ' ').replace('.000Z', '');
+  await apiFetch('logout.php', { method: 'POST' });
+  location.href = 'login.html';
 }

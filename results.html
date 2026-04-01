@@ -9,111 +9,32 @@
 <body>
   <div class="container" id="page">
     <div class="card" id="topbar"></div>
-
     <div class="card">
-      <h1 id="rTitle">Eredmények</h1>
-      <div id="rMeta" class="muted"></div>
+      <h1 id="qtitle">Eredmények</h1>
       <div id="msg"></div>
-
-      <div id="answers"></div>
-
-      <hr />
-      <div class="actions">
-        <a id="voteLink" href="question.html">Szavazás</a>
-        <button id="toggleBtn" class="hidden">Élő frissítés: KI</button>
-      </div>
+      <ul class="list" id="resultList"></ul>
     </div>
   </div>
 
   <script src="app.js"></script>
   <script>
-    (async function () {
-      await initTopbar();
+    (async function() {
+      if (!await initTopbar()) return;
 
-      const metaEl = document.getElementById('rMeta');
-      const ansEl = document.getElementById('answers');
-      const toggleBtn = document.getElementById('toggleBtn');
+      const qid = Number(qs('qid'));
+      if (!qid) return showMessage('msg', 'Hiányzó qid paraméter.');
 
-      let qid = qs('qid');
-      let timer = null;
-      let live = false;
-
-      async function resolveQid() {
-        if (qid) return Number(qid);
-        // nincs qid: legutolsó nyitott kérdés
-        const q = await apiFetch('question.php');
-        qid = q.id;
-        return qid;
+      try {
+        const data = await apiFetch(`result.php?qid=${qid}`);
+        document.getElementById('qtitle').textContent = data.qtext;
+        const total = data.answers.reduce((s, a) => s + Number(a.votes), 0);
+        document.getElementById('resultList').innerHTML = data.answers.map(a => {
+          const p = total ? Math.round((a.votes / total) * 100) : 0;
+          return `<li><strong>${esc(a.atext)}</strong><br>${a.votes} szavazat (${p}%)</li>`;
+        }).join('');
+      } catch (e) {
+        showMessage('msg', e.message);
       }
-
-      function render(result) {
-        setText('rTitle', result.text);
-        const status = result.is_open
-          ? '<span class="badge open">nyitott</span>'
-          : '<span class="badge closed">lezárt</span>';
-
-        metaEl.innerHTML = `qid: <strong>${result.id}</strong> ${status} · összes szavazat: <strong>${result.total_votes}</strong>`;
-
-        document.getElementById('voteLink').href = `question.html?qid=${result.id}`;
-
-        ansEl.innerHTML = '';
-        for (const a of result.answers) {
-          const wrap = document.createElement('div');
-          wrap.className = 'answerItem';
-          wrap.innerHTML = `
-            <div style="display:flex; justify-content:space-between; gap:10px;">
-              <strong>${esc(a.text)}</strong>
-              <div class="muted">${a.votes} szavazat · ${a.percent}%</div>
-            </div>
-            <div class="progress" style="margin-top:8px;"><div style="width:${a.percent}%;"></div></div>
-          `;
-          ansEl.appendChild(wrap);
-        }
-
-        // Élő frissítés csak nyitott szavazásnál
-        if (result.is_open) {
-          toggleBtn.classList.remove('hidden');
-        } else {
-          toggleBtn.classList.add('hidden');
-          stopLive();
-        }
-      }
-
-      async function load() {
-        try {
-          const id = await resolveQid();
-          const result = await apiFetch(`result.php?qid=${encodeURIComponent(id)}`);
-          render(result);
-          setHtml('msg', '');
-        } catch (e) {
-          showMessage('msg', e.message || 'Nem sikerült betölteni az eredményeket.');
-        }
-      }
-
-      function startLive() {
-        if (timer) return;
-        live = true;
-        toggleBtn.textContent = 'Élő frissítés: BE';
-        timer = setInterval(load, 2000);
-      }
-
-      function stopLive() {
-        live = false;
-        toggleBtn.textContent = 'Élő frissítés: KI';
-        if (timer) {
-          clearInterval(timer);
-          timer = null;
-        }
-      }
-
-      toggleBtn.addEventListener('click', () => {
-        if (live) stopLive();
-        else startLive();
-      });
-
-      await load();
-      // alapból: ha qid nincs megadva, indítsunk élőt (aktuális kérdés)
-      if (!qs('qid')) startLive();
     })();
   </script>
 </body>

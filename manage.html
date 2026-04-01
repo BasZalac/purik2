@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kérdéskezelés</title>
+  <title>Admin</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,275 +11,123 @@
     <div class="card" id="topbar"></div>
 
     <div class="card">
-      <h1>Kérdéskezelés</h1>
+      <h1>Admin felület</h1>
       <div id="msg"></div>
-      <div id="stats" class="muted"></div>
-      <div class="actions">
-        <button id="reloadBtn">Frissítés</button>
-        <a href="admin.html">Új kérdés</a>
-      </div>
     </div>
 
-    <div id="list"></div>
+    <div class="card">
+      <h2>Kérdések kezelése</h2>
+      <div id="questionList" class="stack"></div>
+    </div>
+
+    <div class="card">
+      <h2>Felhasználók kezelése</h2>
+      <div id="userList" class="stack"></div>
+    </div>
   </div>
 
   <script src="app.js"></script>
   <script>
-    (async function () {
-      const user = await initTopbar({ admin: true });
-      if (!user) return;
+    (async function() {
+      const me = await initTopbar({ admin: true });
+      if (!me) return;
 
-      const listEl = document.getElementById('list');
-      const reloadBtn = document.getElementById('reloadBtn');
+      async function loadQuestions() {
+        const items = await apiFetch('dashboard.php');
+        const wrap = document.getElementById('questionList');
+        wrap.innerHTML = '';
 
-      async function loadStats() {
-        try {
-          const s = await apiFetch('stats.php');
-          setHtml('stats', `Összes: kérdés <strong>${s.questions}</strong>, válasz <strong>${s.answers}</strong>, szavazat <strong>${s.votes}</strong>, felhasználó <strong>${s.users}</strong>`);
-        } catch {
-          setHtml('stats', '');
+        for (const q of items) {
+          const block = document.createElement('div');
+          block.className = 'card';
+          block.innerHTML = `
+            <strong>#${q.qid}</strong>
+            <label>Kérdés szöveg</label>
+            <textarea class="qtext">${esc(q.qtext)}</textarea>
+            <label>Válaszok (soronként)</label>
+            <textarea class="answers">${esc(q.answers.map(a => a.atext).join('\n'))}</textarea>
+            <div class="actions">
+              <button class="saveQ">Kérdés mentése</button>
+              <button class="saveA">Válaszok mentése</button>
+              <button class="danger delQ">Kérdés törlése</button>
+            </div>
+          `;
+
+          block.querySelector('.saveQ').addEventListener('click', async () => {
+            const qtext = block.querySelector('.qtext').value.trim();
+            if (!qtext) return showMessage('msg', 'A kérdés nem lehet üres.');
+            await apiFetch('modquestion.php', { method: 'POST', body: JSON.stringify({ qid: q.qid, qtext }) });
+            showMessage('msg', `Kérdés mentve (#${q.qid}).`, 'success');
+          });
+
+          block.querySelector('.saveA').addEventListener('click', async () => {
+            const answers = block.querySelector('.answers').value.split(/\r?\n/).map(v => v.trim()).filter(Boolean);
+            if (answers.length < 2) return showMessage('msg', 'Legalább 2 válasz kell.');
+            await apiFetch('modanswers.php', { method: 'POST', body: JSON.stringify({ qid: q.qid, answers }) });
+            showMessage('msg', `Válaszok mentve (#${q.qid}).`, 'success');
+          });
+
+          block.querySelector('.delQ').addEventListener('click', async () => {
+            if (!confirm('Biztosan törlöd a kérdést?')) return;
+            await apiFetch('delquestion.php', { method: 'POST', body: JSON.stringify({ qid: q.qid }) });
+            showMessage('msg', `Kérdés törölve (#${q.qid}).`, 'success');
+            await reload();
+          });
+
+          wrap.appendChild(block);
         }
       }
 
-      function qCard(q) {
-        const card = document.createElement('div');
-        card.className = 'card';
+      async function loadUsers() {
+        const users = await apiFetch('users.php');
+        const wrap = document.getElementById('userList');
+        wrap.innerHTML = '';
 
-        const statusBadge = q.is_open
-          ? '<span class="badge open">nyitott</span>'
-          : '<span class="badge closed">lezárt</span>';
-
-        const header = document.createElement('div');
-        header.innerHTML = `
-          <div class="row" style="align-items:flex-start;">
-            <div>
-              <h2 style="margin-bottom:6px;">#${q.id} ${statusBadge}</h2>
-              <div class="muted">szavazatok: <strong>${q.total_votes}</strong> · létrehozva: ${esc(formatDate(q.created_at))}${q.closed_at ? ' · lezárva: ' + esc(formatDate(q.closed_at)) : ''}</div>
-            </div>
-            <div class="actions" style="justify-content:flex-end;">
-              <a href="question.html?qid=${q.id}">Szavazás</a>
-              <a href="results.html?qid=${q.id}">Eredmények</a>
-            </div>
-          </div>
-        `;
-
-        const msg = document.createElement('div');
-
-        // kérdés szerkesztés
-        const qText = document.createElement('textarea');
-        qText.value = q.text;
-
-        const saveQBtn = document.createElement('button');
-        saveQBtn.textContent = 'Kérdés mentése';
-
-        const toggleBtn = document.createElement('button');
-        toggleBtn.textContent = q.is_open ? 'Lezárás' : 'Megnyitás';
-
-        const delBtn = document.createElement('button');
-        delBtn.className = 'danger';
-        delBtn.textContent = 'Törlés';
-
-        const qActions = document.createElement('div');
-        qActions.className = 'actions';
-        qActions.appendChild(saveQBtn);
-        qActions.appendChild(toggleBtn);
-        qActions.appendChild(delBtn);
-
-        // válaszok
-        const ansWrap = document.createElement('div');
-        ansWrap.innerHTML = '<hr /><h3>Válaszok</h3>';
-
-        const ansList = document.createElement('div');
-        ansList.className = 'answerList';
-
-        for (const a of q.answers) {
+        users.forEach((u) => {
           const row = document.createElement('div');
-          row.className = 'answerItem';
+          row.className = 'card';
+          row.innerHTML = `
+            <strong>#${u.uid} - ${esc(u.name)}</strong>
+            <div class="row two">
+              <div><input class="name" value="${esc(u.name)}" placeholder="Új név" /></div>
+              <div><input class="pass" type="password" placeholder="Új jelszó (opcionális)" /></div>
+            </div>
+            <div class="actions">
+              <button class="saveUser">Felhasználó mentése</button>
+              <button class="danger delUser">Törlés</button>
+            </div>
+          `;
 
-          const inp = document.createElement('input');
-          inp.value = a.text;
-
-          const saveBtn = document.createElement('button');
-          saveBtn.textContent = 'Mentés';
-
-          const delA = document.createElement('button');
-          delA.className = 'danger';
-          delA.textContent = 'Törlés';
-          delA.disabled = q.total_votes > 0;
-
-          const top = document.createElement('div');
-          top.style.display = 'flex';
-          top.style.gap = '10px';
-          top.style.alignItems = 'center';
-
-          const left = document.createElement('div');
-          left.style.flex = '1';
-          left.appendChild(inp);
-
-          const right = document.createElement('div');
-          right.className = 'actions';
-          right.innerHTML = `<span class="badge">${a.votes} szavazat</span>`;
-          right.appendChild(saveBtn);
-          right.appendChild(delA);
-
-          top.appendChild(left);
-          top.appendChild(right);
-
-          row.appendChild(top);
-
-          saveBtn.addEventListener('click', async () => {
-            saveBtn.disabled = true;
-            try {
-              await apiFetch('answers.php', { method: 'PUT', body: JSON.stringify({ aid: a.id, atext: inp.value }) });
-              msg.innerHTML = `<div class="success">Válasz mentve (#${a.id}).</div>`;
-            } catch (e) {
-              msg.innerHTML = `<div class="alert">${esc(e.message)}</div>`;
-            } finally {
-              saveBtn.disabled = false;
-            }
+          row.querySelector('.saveUser').addEventListener('click', async () => {
+            const name = row.querySelector('.name').value.trim();
+            const pass = row.querySelector('.pass').value.trim();
+            const payload = { uid: u.uid, name };
+            if (pass) payload.pass = pass;
+            await apiFetch('moduser.php', { method: 'PUT', body: JSON.stringify(payload) });
+            showMessage('msg', `Felhasználó mentve (#${u.uid}).`, 'success');
+            await reload();
           });
 
-          delA.addEventListener('click', async () => {
-            if (!confirm('Biztosan törlöd ezt a választ?')) return;
-            delA.disabled = true;
-            try {
-              await apiFetch('answers.php', { method: 'DELETE', body: JSON.stringify({ aid: a.id }) });
-              msg.innerHTML = `<div class="success">Válasz törölve.</div>`;
-              await reload();
-            } catch (e) {
-              msg.innerHTML = `<div class="alert">${esc(e.message)}</div>`;
-              delA.disabled = q.total_votes > 0;
-            }
+          row.querySelector('.delUser').addEventListener('click', async () => {
+            if (!confirm(`Törlöd ezt a felhasználót: ${u.name}?`)) return;
+            await apiFetch(`deluser.php?uid=${u.uid}`, { method: 'DELETE' });
+            showMessage('msg', `Felhasználó törölve (#${u.uid}).`, 'success');
+            await reload();
           });
 
-          ansList.appendChild(row);
-        }
-
-        // új válasz
-        const addRow = document.createElement('div');
-        addRow.className = 'answerItem';
-
-        const addInp = document.createElement('input');
-        addInp.placeholder = q.total_votes > 0 ? 'Szavazatok után új válasz nem adható hozzá' : 'Új válasz szövege...';
-        addInp.disabled = q.total_votes > 0;
-
-        const addBtn = document.createElement('button');
-        addBtn.textContent = 'Hozzáadás';
-        addBtn.disabled = q.total_votes > 0;
-
-        const addLine = document.createElement('div');
-        addLine.style.display = 'flex';
-        addLine.style.gap = '10px';
-        addLine.style.alignItems = 'center';
-
-        const addLeft = document.createElement('div');
-        addLeft.style.flex = '1';
-        addLeft.appendChild(addInp);
-
-        const addRight = document.createElement('div');
-        addRight.className = 'actions';
-        addRight.appendChild(addBtn);
-
-        addLine.appendChild(addLeft);
-        addLine.appendChild(addRight);
-        addRow.appendChild(addLine);
-
-        addBtn.addEventListener('click', async () => {
-          const t = addInp.value.trim();
-          if (!t) {
-            msg.innerHTML = `<div class="alert">Írd be az új válasz szövegét.</div>`;
-            return;
-          }
-          addBtn.disabled = true;
-          try {
-            await apiFetch('answers.php', { method: 'POST', body: JSON.stringify({ qid: q.id, atext: t }) });
-            msg.innerHTML = `<div class="success">Válasz hozzáadva.</div>`;
-            await reload();
-          } catch (e) {
-            msg.innerHTML = `<div class="alert">${esc(e.message)}</div>`;
-          } finally {
-            addBtn.disabled = q.total_votes > 0;
-          }
+          wrap.appendChild(row);
         });
-
-        ansWrap.appendChild(ansList);
-        ansWrap.appendChild(addRow);
-
-        // question műveletek
-        saveQBtn.addEventListener('click', async () => {
-          const t = qText.value.trim();
-          if (!t) {
-            msg.innerHTML = `<div class="alert">A kérdés nem lehet üres.</div>`;
-            return;
-          }
-          saveQBtn.disabled = true;
-          try {
-            await apiFetch('modquestion.php', { method: 'POST', body: JSON.stringify({ qid: q.id, qtext: t }) });
-            msg.innerHTML = `<div class="success">Kérdés mentve.</div>`;
-            await reload();
-          } catch (e) {
-            msg.innerHTML = `<div class="alert">${esc(e.message)}</div>`;
-          } finally {
-            saveQBtn.disabled = false;
-          }
-        });
-
-        toggleBtn.addEventListener('click', async () => {
-          toggleBtn.disabled = true;
-          try {
-            await apiFetch('modquestion.php', { method: 'POST', body: JSON.stringify({ qid: q.id, is_open: q.is_open ? 0 : 1 }) });
-            msg.innerHTML = `<div class="success">Státusz frissítve.</div>`;
-            await reload();
-          } catch (e) {
-            msg.innerHTML = `<div class="alert">${esc(e.message)}</div>`;
-          } finally {
-            toggleBtn.disabled = false;
-          }
-        });
-
-        delBtn.addEventListener('click', async () => {
-          if (!confirm('Biztosan törlöd ezt a kérdést? MINDEN válasz és szavazat is törlődik.')) return;
-          delBtn.disabled = true;
-          try {
-            await apiFetch('delquestion.php', { method: 'POST', body: JSON.stringify({ qid: q.id }) });
-            msg.innerHTML = `<div class="success">Kérdés törölve.</div>`;
-            await reload();
-          } catch (e) {
-            msg.innerHTML = `<div class="alert">${esc(e.message)}</div>`;
-            delBtn.disabled = false;
-          }
-        });
-
-        card.appendChild(header);
-        card.appendChild(msg);
-        card.appendChild(qText);
-        card.appendChild(qActions);
-        card.appendChild(ansWrap);
-
-        return card;
       }
 
       async function reload() {
-        await loadStats();
         try {
-          const items = await apiFetch('dashboard.php');
-          listEl.innerHTML = '';
-          if (!items.length) {
-            listEl.innerHTML = '<div class="card muted">Nincs kérdés.</div>';
-            return;
-          }
-          for (const q of items) {
-            listEl.appendChild(qCard(q));
-          }
-          setHtml('msg', '');
+          await Promise.all([loadQuestions(), loadUsers()]);
         } catch (e) {
-          showMessage('msg', e.message || 'Nem sikerült betölteni.', 'alert');
+          showMessage('msg', e.message);
         }
       }
 
-      reloadBtn.addEventListener('click', reload);
-
-      await reload();
+      reload();
     })();
   </script>
 </body>
