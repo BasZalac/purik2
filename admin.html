@@ -9,75 +9,38 @@
 <body>
   <div class="container" id="page">
     <div class="card" id="topbar"></div>
-
     <div class="card">
-      <h1>Új kérdés felvitele</h1>
+      <h1>Új kérdés létrehozása</h1>
       <div id="msg"></div>
-
-      <label for="qtext">Kérdés</label>
-      <textarea id="qtext" placeholder="Írd ide a kérdést..."></textarea>
-
-      <label for="answers">Válaszok (soronként egy)</label>
-      <textarea id="answers" placeholder="Válasz 1
-Válasz 2
-Válasz 3"></textarea>
-
-      <label style="display:flex; gap:8px; align-items:center;">
-        <input type="checkbox" id="isOpen" checked />
-        <span>Nyitott szavazás</span>
-      </label>
-
+      <label>Kérdés</label>
+      <textarea id="qtext"></textarea>
+      <label>Válaszok (soronként)</label>
+      <textarea id="answers"></textarea>
       <div class="actions">
         <button id="saveBtn">Mentés</button>
-        <a href="manage.html">Kérdéskezelés</a>
       </div>
-
-      <hr />
-      <small class="muted">Legalább 2 válasz szükséges.</small>
     </div>
   </div>
 
   <script src="app.js"></script>
   <script>
-    (async function () {
-      const user = await initTopbar({ admin: true });
-      if (!user) return;
+    (async function() {
+      if (!await initTopbar({ admin: true })) return;
 
-      const saveBtn = document.getElementById('saveBtn');
-      const qtextEl = document.getElementById('qtext');
-      const answersEl = document.getElementById('answers');
-      const isOpenEl = document.getElementById('isOpen');
+      document.getElementById('saveBtn').addEventListener('click', async () => {
+        const qtext = document.getElementById('qtext').value.trim();
+        const answers = document.getElementById('answers').value.split(/\r?\n/).map(v => v.trim()).filter(Boolean);
+        if (!qtext) return showMessage('msg', 'A kérdés kötelező.');
+        if (answers.length < 2) return showMessage('msg', 'Legalább 2 válasz szükséges.');
 
-      async function save() {
-        const qtext = qtextEl.value.trim();
-        const lines = answersEl.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-        const is_open = isOpenEl.checked;
-
-        if (!qtext) {
-          showMessage('msg', 'A kérdés kötelező.', 'alert');
-          return;
-        }
-        if (lines.length < 2) {
-          showMessage('msg', 'Legalább 2 válasz kell.', 'alert');
-          return;
-        }
-
-        saveBtn.disabled = true;
         try {
-          const r = await apiFetch('admin.php', {
-            method: 'POST',
-            body: JSON.stringify({ qtext, answers: lines, is_open })
-          });
-          showMessage('msg', 'Mentve.', 'success');
-          location.href = `question.html?qid=${r.qid}`;
+          const res = await apiFetch('admin.php', { method: 'POST', body: JSON.stringify({ qtext, answers }) });
+          showMessage('msg', 'Kérdés mentve.', 'success');
+          location.href = `question.html?qid=${res.qid}`;
         } catch (e) {
-          showMessage('msg', e.message || 'Nem sikerült menteni.', 'alert');
-        } finally {
-          saveBtn.disabled = false;
+          showMessage('msg', e.message);
         }
-      }
-
-      saveBtn.addEventListener('click', save);
+      });
     })();
   </script>
 </body>

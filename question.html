@@ -9,125 +9,59 @@
 <body>
   <div class="container" id="page">
     <div class="card" id="topbar"></div>
-
     <div class="card">
-      <h1 id="qTitle">Szavazás</h1>
-      <div id="qMeta" class="muted"></div>
+      <h1 id="qtext">Kérdés betöltése...</h1>
       <div id="msg"></div>
-
-      <div class="answerList" id="answers"></div>
-
-      <hr />
+      <div id="answers" class="stack"></div>
       <div class="actions">
         <button id="voteBtn">Szavazok</button>
-        <a id="resultsLink" href="results.html">Eredmények</a>
+        <a id="resultsLink" href="results.html">Eredmény</a>
       </div>
     </div>
   </div>
 
   <script src="app.js"></script>
   <script>
-    (async function () {
-      const user = await initTopbar();
-      if (!user) return;
-
-      const qidParam = qs('qid');
+    (async function() {
+      if (!await initTopbar()) return;
+      const qid = Number(qs('qid') || 0);
+      let current = null;
       let selectedAid = null;
-      let currentQuestion = null;
 
-      const voteBtn = document.getElementById('voteBtn');
-      const answersEl = document.getElementById('answers');
-      const metaEl = document.getElementById('qMeta');
+      async function load() {
+        try {
+          current = await apiFetch(qid ? `question.php?qid=${qid}` : 'question.php');
+          document.getElementById('qtext').textContent = current.qtext;
+          document.getElementById('resultsLink').href = `results.html?qid=${current.qid}`;
 
-      function render(q) {
-        currentQuestion = q;
-        setText('qTitle', q.text);
-
-        const status = q.is_open
-          ? '<span class="badge open">nyitott</span>'
-          : '<span class="badge closed">lezárt</span>';
-
-        metaEl.innerHTML = `qid: <strong>${q.id}</strong> ${status}`;
-
-        // Linkek
-        document.getElementById('resultsLink').href = `results.html?qid=${q.id}`;
-
-        // Előválasztás: saját szavazat
-        selectedAid = q.my_answer_id || null;
-
-        // Válaszok
-        answersEl.innerHTML = '';
-
-        for (const a of q.answers) {
-          const div = document.createElement('div');
-          div.className = 'answerItem' + (selectedAid === a.id ? ' selected' : '');
-          div.innerHTML = `
-            <label style="display:flex; gap:10px; align-items:center; cursor:pointer;">
-              <input type="radio" name="ans" value="${a.id}" ${selectedAid === a.id ? 'checked' : ''} ${q.is_open ? '' : 'disabled'} />
-              <span>${esc(a.text)}</span>
+          const answers = document.getElementById('answers');
+          answers.innerHTML = current.answers.map(a => `
+            <label class="card" style="padding:8px; display:flex; gap:8px; align-items:center;">
+              <input type="radio" name="aid" value="${a.aid}" />
+              <span>${esc(a.atext)}</span>
             </label>
-          `;
+          `).join('');
 
-          div.addEventListener('click', () => {
-            if (!q.is_open) return;
-            selectedAid = a.id;
-            // friss highlight
-            for (const child of answersEl.querySelectorAll('.answerItem')) {
-              child.classList.remove('selected');
-              const input = child.querySelector('input');
-              if (input) input.checked = false;
-            }
-            div.classList.add('selected');
-            const input = div.querySelector('input');
-            if (input) input.checked = true;
+          answers.querySelectorAll('input[name="aid"]').forEach(el => {
+            el.addEventListener('change', () => selectedAid = Number(el.value));
           });
-
-          answersEl.appendChild(div);
-        }
-
-        // Gomb állapot
-        voteBtn.disabled = !q.is_open;
-        if (!q.is_open) {
-          showMessage('msg', 'A szavazás lezárva, új szavazat nem adható le.', 'alert');
-        } else {
-          setHtml('msg', '');
-        }
-      }
-
-      async function loadQuestion() {
-        const url = qidParam ? `question.php?qid=${encodeURIComponent(qidParam)}` : 'question.php';
-        try {
-          const q = await apiFetch(url);
-          render(q);
         } catch (e) {
-          showMessage('msg', e.message || 'Nem sikerült betölteni a kérdést.');
-          voteBtn.disabled = true;
+          showMessage('msg', e.message);
         }
       }
 
-      voteBtn.addEventListener('click', async () => {
-        if (!currentQuestion) return;
-        if (!selectedAid) {
-          showMessage('msg', 'Válassz egy választ!', 'alert');
-          return;
-        }
-
-        voteBtn.disabled = true;
+      document.getElementById('voteBtn').addEventListener('click', async () => {
+        if (!current) return;
+        if (!selectedAid) return showMessage('msg', 'Válassz egy választ.');
         try {
-          await apiFetch('vote.php', {
-            method: 'POST',
-            body: JSON.stringify({ qid: currentQuestion.id, aid: selectedAid })
-          });
+          await apiFetch('vote.php', { method: 'POST', body: JSON.stringify({ qid: current.qid, aid: selectedAid }) });
           showMessage('msg', 'Szavazat rögzítve.', 'success');
-          await loadQuestion();
         } catch (e) {
-          showMessage('msg', e.message || 'Nem sikerült szavazni.');
-        } finally {
-          voteBtn.disabled = !currentQuestion?.is_open;
+          showMessage('msg', e.message);
         }
       });
 
-      loadQuestion();
+      load();
     })();
   </script>
 </body>
